@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/display"
 	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/platform"
 	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/secrets"
 	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/unsplash"
@@ -78,6 +77,8 @@ func (a *App) PrefsPath() string {
 // force re-downloads and re-applies even if nothing changed.
 // It returns a one-line description of what happened.
 func (a *App) Sync(force bool) (string, error) {
+	a.reloadConfig()
+	res, _ := ParseResolution(a.Cfg.Resolution)
 	img, err := vivaldi.ReadDailyImage(a.PrefsPath())
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -91,14 +92,18 @@ func (a *App) Sync(force bool) (string, error) {
 	st := loadState(a.Dir)
 	key, _ := secrets.UnsplashKey()
 	if !force && st.URL == img.URL && fileExists(st.File) {
-		// Same image. Only try again if a key was added since and the last
-		// Unsplash attempt was over an hour ago (the API allows 50 calls/hour).
-		if key == "" || st.Source == sourceUnsplash || time.Since(st.UnsplashTriedAt) < upgradeRetry {
+		// Same image. Fetch again only if the resolution setting changed, or a
+		// key was added and the last Unsplash attempt was over an hour ago
+		// (the API allows 50 calls an hour).
+		upToDate := key == "" ||
+			(st.Source == sourceUnsplash && st.Resolution == res.Name) ||
+			time.Since(st.UnsplashTriedAt) < upgradeRetry
+		if upToDate {
 			return "wallpaper is already today's Daily Image (" + filepath.Base(st.File) + ")", nil
 		}
 	}
 
-	dl, src, err := a.fetch(img, key)
+	dl, src, err := a.fetch(img, key, res)
 	if key != "" && src != sourceUnsplash {
 		st.UnsplashTriedAt = time.Now()
 	}
@@ -120,7 +125,7 @@ func (a *App) Sync(force bool) (string, error) {
 		return "", fmt.Errorf("set wallpaper: %w", err)
 	}
 	old := st.File
-	st = state{URL: img.URL, SHA256: dl.sha, File: path, Source: src, AppliedAt: time.Now(),
+	st = state{URL: img.URL, SHA256: dl.sha, File: path, Source: src, Resolution: res.Name, AppliedAt: time.Now(),
 		UnsplashTriedAt: st.UnsplashTriedAt, AuthorName: img.AuthorName, AuthorLink: img.AuthorLink}
 	if err := saveState(a.Dir, st); err != nil {
 		a.Log.Printf("save state: %v", err)
@@ -144,9 +149,9 @@ func (a *App) Sync(force bool) (string, error) {
 // fetch downloads the image. With an Unsplash access key it gets a copy sized
 // for the largest monitor through the Unsplash API; otherwise, or if that
 // fails, it uses Vivaldi's own copy (1920 pixels wide).
-func (a *App) fetch(img vivaldi.DailyImage, key string) (downloaded, string, error) {
+func (a *App) fetch(img vivaldi.DailyImage, key string, res Resolution) (downloaded, string, error) {
 	if key != "" {
-		dl, err := a.fetchUnsplash(key, img.URL)
+		dl, err := a.fetchUnsplash(key, img.URL, res)
 		if err == nil {
 			return dl, sourceUnsplash, nil
 		}
@@ -156,7 +161,7 @@ func (a *App) fetch(img vivaldi.DailyImage, key string) (downloaded, string, err
 	return dl, sourceVivaldi, err
 }
 
-func (a *App) fetchUnsplash(key, vivaldiURL string) (downloaded, error) {
+func (a *App) fetchUnsplash(key, vivaldiURL string, res Resolution) (downloaded, error) {
 	id, ok := unsplash.PhotoIDFromVivaldiURL(vivaldiURL)
 	if !ok {
 		return downloaded{}, fmt.Errorf("can't find an Unsplash photo ID in %s", vivaldiURL)
@@ -165,7 +170,7 @@ func (a *App) fetchUnsplash(key, vivaldiURL string) (downloaded, error) {
 	if err != nil {
 		return downloaded{}, err
 	}
-	dl, err := download(photo.ImageURL(a.Screens()...))
+	dl, err := download(photo.ImageURL(res.Screens()...))
 	if err != nil {
 		return downloaded{}, err
 	}
@@ -173,15 +178,6 @@ func (a *App) fetchUnsplash(key, vivaldiURL string) (downloaded, error) {
 		a.Log.Printf("Unsplash download tracking: %v", err)
 	}
 	return dl, nil
-}
-
-// Screens is what the Unsplash download is sized for: targetWidth/targetHeight
-// from config.json if set, otherwise every attached monitor.
-func (a *App) Screens() []display.Size {
-	if a.Cfg.TargetWidth > 0 && a.Cfg.TargetHeight > 0 {
-		return []display.Size{{W: a.Cfg.TargetWidth, H: a.Cfg.TargetHeight}}
-	}
-	return display.Monitors()
 }
 
 // writeCurrent writes the image to current-<hash>.<ext> via a temp file and rename,
@@ -278,4 +274,17 @@ func fileExists(path string) bool {
 	}
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// reloadConfig picks up config.json edits (such as set-resolution) without a
+// restart. On a bad file it keeps the current settings.
+func (a *App) reloadConfig() {
+	cfg, err := LoadConfig(a.Dir)
+	if err != nil {
+		return
+	}
+	a.Cfg = cfg
+	if st, err := wallpaper.ParseStyle(cfg.WallpaperStyle); err == nil {
+		a.style = st
+	}
 }

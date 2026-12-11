@@ -35,12 +35,24 @@ Full-resolution images (optional, needs a free Unsplash API access key):
   <key> | vivaldi-wallpaper-sync set-unsplash-key   store the key in the OS credential store
                                                     (on Windows use scripts\set-unsplash-key.ps1)
   vivaldi-wallpaper-sync clear-unsplash-key         remove the stored key
+  vivaldi-wallpaper-sync set-resolution <value>     download at least this size, or the largest
+                                                    available if the photo is smaller. Values:
+                                                    auto (default: cover every monitor), original,
+                                                    720p, 1080p, 1440p, 4k, 5k, 8k, or WIDTHxHEIGHT
 `
 
 func main() {
-	cmd, force := "run", false
-	for _, a := range os.Args[1:] {
+	cmd, force, value := "run", false, ""
+	args := os.Args[1:]
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch strings.TrimLeft(strings.ToLower(a), "-") {
+		case "set-resolution", "resolution":
+			cmd = "set-resolution"
+			if i+1 < len(args) {
+				i++
+				value = args[i]
+			}
 		case "once":
 			cmd = "once"
 		case "force":
@@ -73,6 +85,8 @@ func main() {
 		err = install()
 	case "uninstall":
 		err = uninstall()
+	case "set-resolution":
+		err = setResolution(value)
 	case "set-unsplash-key":
 		err = setUnsplashKey()
 	case "clear-unsplash-key":
@@ -147,15 +161,28 @@ func status() error {
 	} else {
 		fmt.Println("Unsplash key:    not set (using Vivaldi's 1920-wide images)")
 	}
-	var sizes []string
-	for _, s := range a.Screens() {
-		sizes = append(sizes, fmt.Sprintf("%dx%d", s.W, s.H))
-	}
-	if len(sizes) == 0 {
-		sizes = []string{"unknown (Unsplash images download at original size)"}
-	}
-	fmt.Println("Sized for:      ", strings.Join(sizes, ", "))
+	res, _ := app.ParseResolution(a.Cfg.Resolution)
+	fmt.Println("Resolution:     ", res.Describe())
 	fmt.Println("Starts at logon:", autostart.Installed(), "("+autostart.Describe()+")")
+	return nil
+}
+
+// setResolution saves the resolution setting. The running app picks it up at
+// its next check, and re-downloads today's image at the new size.
+func setResolution(value string) error {
+	if value == "" {
+		return errors.New("give a resolution: " + app.PresetNames)
+	}
+	r, err := app.SetResolution(platform.AppDir(), value)
+	if err != nil {
+		return err
+	}
+	fmt.Println("Resolution set to", r.Describe()+".")
+	if _, src := secrets.UnsplashKey(); src == "" {
+		fmt.Println("Note: this only takes effect with an Unsplash key. Without one, Vivaldi's 1920-wide image is the only size there is.")
+	} else {
+		fmt.Println("Run with --once to apply it now; the background app will also pick it up within a few minutes.")
+	}
 	return nil
 }
 

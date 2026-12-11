@@ -18,16 +18,16 @@ type Config struct {
 	KeepHistory    int    `json:"keepHistory"`
 	// UserDataDir overrides Vivaldi's user data folder. Empty means the OS default.
 	UserDataDir string `json:"userDataDir,omitempty"`
-	// TargetWidth/TargetHeight size the full-resolution Unsplash download.
-	// 0 means use the largest monitor (Windows) or the original size.
-	TargetWidth  int `json:"targetWidth,omitempty"`
-	TargetHeight int `json:"targetHeight,omitempty"`
+	// Resolution is the smallest size to download full-resolution Unsplash
+	// images at: "auto" (cover every monitor), "original", a preset such as
+	// "1440p" or "4k", or "WIDTHxHEIGHT". See resolution.go.
+	Resolution string `json:"resolution"`
 	// The Unsplash access key is deliberately not a config field: it lives in
 	// the OS credential store (see internal/secrets).
 }
 
 func defaultConfig() Config {
-	return Config{Profile: "Default", PollMinutes: 10, WallpaperStyle: "Fill", KeepHistory: 7}
+	return Config{Profile: "Default", PollMinutes: 10, WallpaperStyle: "Fill", KeepHistory: 7, Resolution: "auto"}
 }
 
 // LoadConfig reads config.json, writing the defaults first if it is missing.
@@ -53,6 +53,10 @@ func LoadConfig(dir string) (Config, error) {
 	}
 	if cfg.KeepHistory < 0 {
 		cfg.KeepHistory = 0
+	}
+	if _, err := ParseResolution(cfg.Resolution); err != nil {
+		cfg.Resolution = "auto"
+		return cfg, fmt.Errorf("config.json: %w", err)
 	}
 	if _, err := wallpaper.ParseStyle(cfg.WallpaperStyle); err != nil {
 		return cfg, fmt.Errorf("config.json: %w", err)

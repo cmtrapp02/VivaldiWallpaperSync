@@ -62,8 +62,8 @@ log and saved images; delete the app folder to remove them.
 
 Vivaldi only serves its Daily Image 1920 pixels wide. With a free Unsplash API
 access key, the app instead downloads the original photo through the
-[official Unsplash API](https://unsplash.com/documentation), sized to cover
-your biggest monitor (it never upscales past the original).
+[official Unsplash API](https://unsplash.com/documentation), at the
+resolution you choose (see below).
 
 1. Sign in at <https://unsplash.com/developers>, choose **New Application**,
    and copy its **Access Key**. The free "demo" tier (50 requests an hour) is
@@ -90,10 +90,27 @@ How the key is kept safe:
 - If the API fails (bad key, rate limit, network), the app logs it, falls back
   to Vivaldi's copy, and tries the API again for that image at most once an hour.
 
-The download is sized from every attached monitor (Windows reads the real
-pixel sizes). To pick a size yourself, set `targetWidth` and `targetHeight`
-in `config.json`. macOS and Linux don't detect monitors yet, so there it
-downloads the original unless you set those.
+### Choosing the resolution
+
+```powershell
+.\dist\vivaldi-wallpaper-sync.exe set-resolution 1440p
+```
+
+The app downloads the smallest copy that is at least that big in both
+directions, so it fills the screen without upscaling. If the original photo is
+smaller than what you chose, it downloads the original (the largest there is).
+
+| Value | Meaning |
+|-------|---------|
+| `auto` (default) | Cover every attached monitor (Windows reads real pixel sizes; macOS/Linux can't yet, so they get the original) |
+| `original` | Always the largest available |
+| `720p`, `1080p`, `1440p`, `4k`, `5k`, `8k` | 1280x720 up to 7680x4320 (`2160p`, `qhd`, `fhd` also work) |
+| `WIDTHxHEIGHT` | Any size, e.g. `3440x1440` |
+
+This saves `resolution` in `config.json`. The running app picks it up within a
+few minutes and re-downloads today's image at the new size; `--once` applies it
+right away. Without an Unsplash key the setting has no effect, since Vivaldi's
+1920-wide copy is the only one.
 
 ## Files
 
@@ -116,7 +133,8 @@ App folder: `%LOCALAPPDATA%\VivaldiWallpaperSync` on Windows,
   "profile": "Default",
   "pollMinutes": 10,
   "wallpaperStyle": "Fill",
-  "keepHistory": 7
+  "keepHistory": 7,
+  "resolution": "auto"
 }
 ```
 
@@ -124,10 +142,10 @@ App folder: `%LOCALAPPDATA%\VivaldiWallpaperSync` on Windows,
 - `wallpaperStyle`: `Fill`, `Fit`, `Stretch`, `Center`, `Tile` or `Span`.
 - `keepHistory`: images to keep in `history/`. `0` turns history off.
 - `userDataDir` (optional): Vivaldi's user data folder, if not the default.
-- `targetWidth`, `targetHeight` (optional): size for full-resolution Unsplash
-  downloads. Leave them out to size for your monitors.
+- `resolution`: see [Choosing the resolution](#choosing-the-resolution).
 
-Restart the app (`install` again, or log off and on) after changing the config.
+The running app re-reads `config.json` at each check. Only `pollMinutes` and
+`profile` need a restart (`install` again, or log off and on).
 
 ## Code layout
 

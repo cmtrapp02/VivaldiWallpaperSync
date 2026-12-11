@@ -49,3 +49,12 @@ func TestImageURLCoversAllMonitors(t *testing.T) {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }
+
+func TestImageURLSmallOriginalUsesLargest(t *testing.T) {
+	// Asked for 4K but the photo is only 3000x2000: take the original.
+	p := Photo{Width: 3000, Height: 2000}
+	p.URLs.Raw = "https://images.unsplash.com/photo-1"
+	if got, want := p.ImageURL(display.Size{W: 3840, H: 2160}), "https://images.unsplash.com/photo-1?fm=jpg&q=90&fit=max&w=3000"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
