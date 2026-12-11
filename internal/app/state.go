@@ -9,12 +9,15 @@ import (
 
 // state records the last image applied, in state.json.
 type state struct {
-	URL        string    `json:"url"`
-	SHA256     string    `json:"sha256"`
-	File       string    `json:"file"`
-	AppliedAt  time.Time `json:"appliedAt"`
-	AuthorName string    `json:"authorName,omitempty"`
-	AuthorLink string    `json:"authorLink,omitempty"`
+	URL       string    `json:"url"`
+	SHA256    string    `json:"sha256"`
+	File      string    `json:"file"`
+	Source    string    `json:"source,omitempty"` // "vivaldi" or "unsplash"
+	AppliedAt time.Time `json:"appliedAt"`
+	// UnsplashTriedAt is the last failed Unsplash API attempt for this image.
+	UnsplashTriedAt time.Time `json:"unsplashTriedAt,omitempty"`
+	AuthorName      string    `json:"authorName,omitempty"`
+	AuthorLink      string    `json:"authorLink,omitempty"`
 }
 
 func loadState(dir string) state {

@@ -58,6 +58,43 @@ Scheduler task, `VivaldiWallpaperSync`, that runs it at logon with no window.
 To update, build again and re-run `install`. `uninstall` leaves your config,
 log and saved images; delete the app folder to remove them.
 
+## Full-resolution images (optional)
+
+Vivaldi only serves its Daily Image 1920 pixels wide. With a free Unsplash API
+access key, the app instead downloads the original photo through the
+[official Unsplash API](https://unsplash.com/documentation), sized to cover
+your biggest monitor (it never upscales past the original).
+
+1. Sign in at <https://unsplash.com/developers>, choose **New Application**,
+   and copy its **Access Key**. The free "demo" tier (50 requests an hour) is
+   plenty: the app makes two calls per new image, about once a day.
+2. Store the key:
+   ```powershell
+   .\scripts\set-unsplash-key.ps1
+   ```
+   It prompts without echoing, stores the key in **Windows Credential Manager**
+   (entry `VivaldiWallpaperSync:unsplash-access-key`), and checks it with one
+   API call. On macOS/Linux, pipe the key in instead, so it stays out of
+   shell history: `read -rs K && printf %s "$K" | vivaldi-wallpaper-sync set-unsplash-key; unset K`
+   (it goes to the Keychain or Secret Service).
+3. Apply it now with `--once --force`, or wait for the next image.
+
+`clear-unsplash-key` removes the key. For systems without a credential store,
+the `VIVALDI_WALLPAPER_UNSPLASH_KEY` environment variable also works.
+
+How the key is kept safe:
+
+- It is never in `config.json`, `state.json`, the log, the repo, a command line
+  or shell history. `.gitignore` also blocks `.env`, `*.key` and `*secret*`.
+- It is only sent to `api.unsplash.com`, in the `Authorization` header.
+- If the API fails (bad key, rate limit, network), the app logs it, falls back
+  to Vivaldi's copy, and tries the API again for that image at most once an hour.
+
+The download is sized from every attached monitor (Windows reads the real
+pixel sizes). To pick a size yourself, set `targetWidth` and `targetHeight`
+in `config.json`. macOS and Linux don't detect monitors yet, so there it
+downloads the original unless you set those.
+
 ## Files
 
 App folder: `%LOCALAPPDATA%\VivaldiWallpaperSync` on Windows,
@@ -87,6 +124,8 @@ App folder: `%LOCALAPPDATA%\VivaldiWallpaperSync` on Windows,
 - `wallpaperStyle`: `Fill`, `Fit`, `Stretch`, `Center`, `Tile` or `Span`.
 - `keepHistory`: images to keep in `history/`. `0` turns history off.
 - `userDataDir` (optional): Vivaldi's user data folder, if not the default.
+- `targetWidth`, `targetHeight` (optional): size for full-resolution Unsplash
+  downloads. Leave them out to size for your monitors.
 
 Restart the app (`install` again, or log off and on) after changing the config.
 
@@ -97,6 +136,9 @@ Restart the app (`install` again, or log off and on) after changing the config.
 | `cmd/vivaldi-wallpaper-sync` | Command line, single-instance lock, Windows console attach |
 | `internal/app` | Config, state, download, sync loop, log (same on every OS) |
 | `internal/vivaldi` | Reads the Daily Image from `Preferences` |
+| `internal/unsplash` | Optional full-resolution download via the Unsplash API |
+| `internal/secrets` | Unsplash key in the OS credential store |
+| `internal/display` | Monitor sizes (Windows; other OSes return none yet) |
 | `internal/platform` | Per-OS paths for Vivaldi and the app folder |
 | `internal/wallpaper` | Sets the wallpaper: `_windows.go`, `_darwin.go`, `_linux.go` |
 | `internal/autostart` | Start at logon: Task Scheduler, LaunchAgent, XDG autostart |

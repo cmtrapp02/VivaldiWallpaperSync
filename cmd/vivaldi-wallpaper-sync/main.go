@@ -17,6 +17,8 @@ import (
 	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/app"
 	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/autostart"
 	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/platform"
+	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/secrets"
+	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/unsplash"
 	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/vivaldi"
 )
 
@@ -28,6 +30,11 @@ Usage:
   vivaldi-wallpaper-sync status      show what the app sees
   vivaldi-wallpaper-sync install     copy the app to its folder and start it at every logon
   vivaldi-wallpaper-sync uninstall   remove the logon entry and stop the app
+
+Full-resolution images (optional, needs a free Unsplash API access key):
+  <key> | vivaldi-wallpaper-sync set-unsplash-key   store the key in the OS credential store
+                                                    (on Windows use scripts\set-unsplash-key.ps1)
+  vivaldi-wallpaper-sync clear-unsplash-key         remove the stored key
 `
 
 func main() {
@@ -38,7 +45,7 @@ func main() {
 			cmd = "once"
 		case "force":
 			force = true
-		case "run", "status", "install", "uninstall":
+		case "run", "status", "install", "uninstall", "set-unsplash-key", "clear-unsplash-key":
 			cmd = strings.TrimLeft(strings.ToLower(a), "-")
 		case "h", "help":
 			cmd = "help"
@@ -66,6 +73,12 @@ func main() {
 		err = install()
 	case "uninstall":
 		err = uninstall()
+	case "set-unsplash-key":
+		err = setUnsplashKey()
+	case "clear-unsplash-key":
+		if err = secrets.ClearUnsplashKey(); err == nil {
+			fmt.Println("Removed the Unsplash access key. The app will use Vivaldi's 1920-wide images.")
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -129,7 +142,52 @@ func status() error {
 	if data, err := os.ReadFile(filepath.Join(a.Dir, "state.json")); err == nil {
 		fmt.Printf("Last applied:    %s", data)
 	}
+	if _, src := secrets.UnsplashKey(); src != "" {
+		fmt.Println("Unsplash key:    set, in the", src)
+	} else {
+		fmt.Println("Unsplash key:    not set (using Vivaldi's 1920-wide images)")
+	}
+	var sizes []string
+	for _, s := range a.Screens() {
+		sizes = append(sizes, fmt.Sprintf("%dx%d", s.W, s.H))
+	}
+	if len(sizes) == 0 {
+		sizes = []string{"unknown (Unsplash images download at original size)"}
+	}
+	fmt.Println("Sized for:      ", strings.Join(sizes, ", "))
 	fmt.Println("Starts at logon:", autostart.Installed(), "("+autostart.Describe()+")")
+	return nil
+}
+
+// setUnsplashKey reads the key from standard input, so it never appears on a
+// command line or in shell history, stores it, and checks it with one API call.
+func setUnsplashKey() error {
+	data, err := io.ReadAll(io.LimitReader(os.Stdin, 4096))
+	key := strings.TrimSpace(string(data))
+	if err != nil || key == "" {
+		return errors.New("no key on standard input; pipe it in, e.g. run scripts\\set-unsplash-key.ps1 on Windows")
+	}
+	if err := secrets.SetUnsplashKey(key); err != nil {
+		return fmt.Errorf("store key: %w", err)
+	}
+	fmt.Println("Stored the Unsplash access key in the OS credential store.")
+
+	a, err := app.New(io.Discard)
+	if err != nil {
+		return nil
+	}
+	img, err := vivaldi.ReadDailyImage(a.PrefsPath())
+	if err != nil {
+		return nil
+	}
+	if id, ok := unsplash.PhotoIDFromVivaldiURL(img.URL); ok {
+		if p, err := unsplash.GetPhoto(key, id); err != nil {
+			fmt.Println("Warning: test call failed:", err)
+		} else {
+			fmt.Printf("Key works. Today's photo is %dx%d at full resolution.\n", p.Width, p.Height)
+			fmt.Println("Run with --once --force to apply it now.")
+		}
+	}
 	return nil
 }
 

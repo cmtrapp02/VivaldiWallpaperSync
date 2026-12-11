@@ -18,6 +18,12 @@ type Config struct {
 	KeepHistory    int    `json:"keepHistory"`
 	// UserDataDir overrides Vivaldi's user data folder. Empty means the OS default.
 	UserDataDir string `json:"userDataDir,omitempty"`
+	// TargetWidth/TargetHeight size the full-resolution Unsplash download.
+	// 0 means use the largest monitor (Windows) or the original size.
+	TargetWidth  int `json:"targetWidth,omitempty"`
+	TargetHeight int `json:"targetHeight,omitempty"`
+	// The Unsplash access key is deliberately not a config field: it lives in
+	// the OS credential store (see internal/secrets).
 }
 
 func defaultConfig() Config {

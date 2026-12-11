@@ -43,6 +43,15 @@ Other themes have `backgroundSource: ""` and a bundled path such as
 `/resources/bg_zen-8.jpg`. The UI code (`resources\vivaldi\bundle.js`) uses the
 constant `"UNSPLASH_DAILY_IMAGE"` for this source.
 
+## Image sizes
+
+Vivaldi's server has two sizes per photo: `<id>-full` (1920x1280 for a 3:2
+photo) and `<id>-regular` (smaller). `-raw`, `-large`, `-hd` and a bare `<id>`
+return 404. The `<id>` is the Unsplash photo ID, so the original can be fetched
+through the Unsplash API (`GET /photos/<id>`, then `urls.raw` with `w=`). The
+unsplash.com website's own download link sits behind a bot-check page, so the
+app uses only the API.
+
 ## Not used
 
 - `file_mapping.json`: not present in the profile.

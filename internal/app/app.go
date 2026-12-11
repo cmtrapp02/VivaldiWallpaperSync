@@ -11,7 +11,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/display"
 	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/platform"
+	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/secrets"
+	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/unsplash"
 	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/vivaldi"
 	"github.com/cmtrapp02/VivaldiWallpaperSync/internal/wallpaper"
 )
@@ -20,6 +23,10 @@ const (
 	maxLogBytes   = 1 << 20          // 1 MB
 	checkInterval = 30 * time.Second // how often Preferences' modified time is checked
 	debounce      = 10 * time.Second // wait for Vivaldi to finish writing
+	upgradeRetry  = time.Hour        // min gap between Unsplash API retries for the same image
+
+	sourceVivaldi  = "vivaldi"
+	sourceUnsplash = "unsplash"
 )
 
 // App holds everything one sync needs.
@@ -82,18 +89,27 @@ func (a *App) Sync(force bool) (string, error) {
 	}
 
 	st := loadState(a.Dir)
+	key, _ := secrets.UnsplashKey()
 	if !force && st.URL == img.URL && fileExists(st.File) {
-		return "wallpaper is already today's Daily Image (" + filepath.Base(st.File) + ")", nil
+		// Same image. Only try again if a key was added since and the last
+		// Unsplash attempt was over an hour ago (the API allows 50 calls/hour).
+		if key == "" || st.Source == sourceUnsplash || time.Since(st.UnsplashTriedAt) < upgradeRetry {
+			return "wallpaper is already today's Daily Image (" + filepath.Base(st.File) + ")", nil
+		}
 	}
 
-	dl, err := download(img.URL)
+	dl, src, err := a.fetch(img, key)
+	if key != "" && src != sourceUnsplash {
+		st.UnsplashTriedAt = time.Now()
+	}
 	if err != nil {
+		_ = saveState(a.Dir, st)
 		return "", err
 	}
 	if !force && dl.sha == st.SHA256 && fileExists(st.File) {
 		st.URL = img.URL
 		_ = saveState(a.Dir, st)
-		return "image URL changed but the picture is the same; nothing to do", nil
+		return "already showing this picture; nothing to do", nil
 	}
 
 	path, err := a.writeCurrent(dl)
@@ -104,7 +120,8 @@ func (a *App) Sync(force bool) (string, error) {
 		return "", fmt.Errorf("set wallpaper: %w", err)
 	}
 	old := st.File
-	st = state{URL: img.URL, SHA256: dl.sha, File: path, AppliedAt: time.Now(), AuthorName: img.AuthorName, AuthorLink: img.AuthorLink}
+	st = state{URL: img.URL, SHA256: dl.sha, File: path, Source: src, AppliedAt: time.Now(),
+		UnsplashTriedAt: st.UnsplashTriedAt, AuthorName: img.AuthorName, AuthorLink: img.AuthorLink}
 	if err := saveState(a.Dir, st); err != nil {
 		a.Log.Printf("save state: %v", err)
 	}
@@ -113,11 +130,58 @@ func (a *App) Sync(force bool) (string, error) {
 	}
 	a.saveHistory(dl)
 
-	msg := fmt.Sprintf("wallpaper set to %s (%dx%d)", filepath.Base(path), dl.width, dl.height)
+	from := "Vivaldi's copy"
+	if src == sourceUnsplash {
+		from = "full resolution from the Unsplash API"
+	}
+	msg := fmt.Sprintf("wallpaper set to %s (%dx%d, %s)", filepath.Base(path), dl.width, dl.height, from)
 	if img.AuthorName != "" {
 		msg += ", photo by " + img.AuthorName + " on Unsplash"
 	}
 	return msg, nil
+}
+
+// fetch downloads the image. With an Unsplash access key it gets a copy sized
+// for the largest monitor through the Unsplash API; otherwise, or if that
+// fails, it uses Vivaldi's own copy (1920 pixels wide).
+func (a *App) fetch(img vivaldi.DailyImage, key string) (downloaded, string, error) {
+	if key != "" {
+		dl, err := a.fetchUnsplash(key, img.URL)
+		if err == nil {
+			return dl, sourceUnsplash, nil
+		}
+		a.Log.Printf("Unsplash API: %v; using Vivaldi's copy instead", err)
+	}
+	dl, err := download(img.URL)
+	return dl, sourceVivaldi, err
+}
+
+func (a *App) fetchUnsplash(key, vivaldiURL string) (downloaded, error) {
+	id, ok := unsplash.PhotoIDFromVivaldiURL(vivaldiURL)
+	if !ok {
+		return downloaded{}, fmt.Errorf("can't find an Unsplash photo ID in %s", vivaldiURL)
+	}
+	photo, err := unsplash.GetPhoto(key, id)
+	if err != nil {
+		return downloaded{}, err
+	}
+	dl, err := download(photo.ImageURL(a.Screens()...))
+	if err != nil {
+		return downloaded{}, err
+	}
+	if err := unsplash.TrackDownload(key, photo); err != nil {
+		a.Log.Printf("Unsplash download tracking: %v", err)
+	}
+	return dl, nil
+}
+
+// Screens is what the Unsplash download is sized for: targetWidth/targetHeight
+// from config.json if set, otherwise every attached monitor.
+func (a *App) Screens() []display.Size {
+	if a.Cfg.TargetWidth > 0 && a.Cfg.TargetHeight > 0 {
+		return []display.Size{{W: a.Cfg.TargetWidth, H: a.Cfg.TargetHeight}}
+	}
+	return display.Monitors()
 }
 
 // writeCurrent writes the image to current-<hash>.<ext> via a temp file and rename,
