@@ -1,0 +1,11 @@
+dist/
+*.exe
+
+# Never commit secrets. The Unsplash key belongs in the OS credential store.
+.env
+.env.*
+*.key
+*.secret
+secrets.json
+config.json
+state.json
