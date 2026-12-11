@@ -5,6 +5,7 @@ dist/
 .env
 .env.*
 *.key
-*secret*
+*.secret
+secrets.json
 config.json
 state.json

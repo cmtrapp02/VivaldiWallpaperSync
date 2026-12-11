@@ -85,7 +85,7 @@ the `VIVALDI_WALLPAPER_UNSPLASH_KEY` environment variable also works.
 How the key is kept safe:
 
 - It is never in `config.json`, `state.json`, the log, the repo, a command line
-  or shell history. `.gitignore` also blocks `.env`, `*.key` and `*secret*`.
+  or shell history. `.gitignore` also blocks `.env`, `*.key`, `*.secret` and `secrets.json`.
 - It is only sent to `api.unsplash.com`, in the `Authorization` header.
 - If the API fails (bad key, rate limit, network), the app logs it, falls back
   to Vivaldi's copy, and tries the API again for that image at most once an hour.
