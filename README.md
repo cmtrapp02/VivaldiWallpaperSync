@@ -1,0 +1,105 @@
+# Vivaldi Wallpaper Sync
+
+A small background app that sets Vivaldi's Start Page **Daily Image** as your
+desktop wallpaper, and updates it when Vivaldi gets a new one.
+
+Windows 11 is the main target and is tested. macOS and Linux code is in place
+behind per-OS files but has not been tested yet.
+
+## How it works
+
+Vivaldi keeps a direct link to the current Daily Image in its profile
+`Preferences` file (`vivaldi.themes.unsplash_cache.url`). The app reads that
+file (read-only), downloads the image to its own folder and sets it as the
+wallpaper. See [docs/vivaldi-daily-image-storage.md](docs/vivaldi-daily-image-storage.md)
+for the details, and for what to check if a Vivaldi update changes this.
+
+- Runs once at start, checks whether `Preferences` changed every 30 seconds
+  (waiting 10 seconds for Vivaldi to finish writing), and re-checks every
+  `pollMinutes` anyway.
+- Only downloads and sets the wallpaper when the image actually changes
+  (compares the URL, then a SHA-256 of the image).
+- If Daily Image is turned off in Vivaldi, the current wallpaper is left alone.
+- Never writes to anything in Vivaldi's folders. No admin rights needed.
+
+## Build
+
+Needs [Go](https://go.dev/dl/) 1.27 or later (see `go.mod`).
+
+```powershell
+.\build.ps1
+```
+
+That builds `dist\vivaldi-wallpaper-sync.exe` with `-H=windowsgui`, so it never
+opens a console window. To build by hand, or for other OSes:
+
+```sh
+go build -ldflags "-H=windowsgui -s -w" -o dist/vivaldi-wallpaper-sync.exe ./cmd/vivaldi-wallpaper-sync   # Windows
+GOOS=darwin GOARCH=arm64 go build -o dist/vivaldi-wallpaper-sync-macos ./cmd/vivaldi-wallpaper-sync       # macOS (Apple silicon)
+GOOS=linux  GOARCH=amd64 go build -o dist/vivaldi-wallpaper-sync-linux ./cmd/vivaldi-wallpaper-sync       # Linux
+```
+
+Run tests with `go test ./...`.
+
+## Use
+
+```powershell
+.\dist\vivaldi-wallpaper-sync.exe --once      # sync once and print the result (add --force to re-apply)
+.\dist\vivaldi-wallpaper-sync.exe status      # show what the app sees
+.\dist\vivaldi-wallpaper-sync.exe install     # copy to the app folder, start at every logon, start now
+.\dist\vivaldi-wallpaper-sync.exe uninstall   # remove the logon entry and stop it
+```
+
+On Windows the output of `--once` and `status` can appear just after the
+PowerShell prompt returns, because the exe is built without a console.
+
+`install` copies the exe into the app folder and creates a per-user Task
+Scheduler task, `VivaldiWallpaperSync`, that runs it at logon with no window.
+To update, build again and re-run `install`. `uninstall` leaves your config,
+log and saved images; delete the app folder to remove them.
+
+## Files
+
+App folder: `%LOCALAPPDATA%\VivaldiWallpaperSync` on Windows,
+`~/Library/Application Support/VivaldiWallpaperSync` on macOS,
+`~/.local/share/vivaldi-wallpaper-sync` on Linux.
+
+| File | What it is |
+|------|------------|
+| `config.json` | Settings (created with defaults on first run) |
+| `state.json` | The last image applied |
+| `current-<hash>.jpg` | The current wallpaper. The name changes with each image |
+| `history/` | The last `keepHistory` images, by date |
+| `log.txt` | Log, rotated to `log.txt.old` at 1 MB |
+
+### config.json
+
+```json
+{
+  "profile": "Default",
+  "pollMinutes": 10,
+  "wallpaperStyle": "Fill",
+  "keepHistory": 7
+}
+```
+
+- `profile`: Vivaldi profile folder (`Default`, `Profile 1`, ...).
+- `wallpaperStyle`: `Fill`, `Fit`, `Stretch`, `Center`, `Tile` or `Span`.
+- `keepHistory`: images to keep in `history/`. `0` turns history off.
+- `userDataDir` (optional): Vivaldi's user data folder, if not the default.
+
+Restart the app (`install` again, or log off and on) after changing the config.
+
+## Code layout
+
+| Path | Contents |
+|------|----------|
+| `cmd/vivaldi-wallpaper-sync` | Command line, single-instance lock, Windows console attach |
+| `internal/app` | Config, state, download, sync loop, log (same on every OS) |
+| `internal/vivaldi` | Reads the Daily Image from `Preferences` |
+| `internal/platform` | Per-OS paths for Vivaldi and the app folder |
+| `internal/wallpaper` | Sets the wallpaper: `_windows.go`, `_darwin.go`, `_linux.go` |
+| `internal/autostart` | Start at logon: Task Scheduler, LaunchAgent, XDG autostart |
+
+Porting to a new OS means filling in the `_<os>.go` files in `wallpaper` and
+`autostart`, and the paths in `platform`.
